@@ -21,12 +21,19 @@ from fin_table_rag.tablerag import Facts, answer as figures_answer, resolve_comp
 from .brief import NOTE
 from .risks import RiskChanges, reliability_notes, risk_changes
 
-RISK_WORDS = {"risk", "risks", "risky"}
+RISK_WORDS = {"risk", "risks", "risky", "warn", "warns", "warned", "warning", "warnings", "concern", "concerns", "threat",
+              "threats", "exposure", "exposures", "uncertainty", "uncertainties", "headwind", "headwinds", "vulnerable",
+              "vulnerability", "flag", "flags", "flagged", "hazards"}
+# verbs that ask what the filing says about a subject: with a company and no figure word, a question about the risk text
+TEXT_VERBS = {"mention", "mentions", "mentioned", "discuss", "discusses", "discussed", "describe", "describes", "say",
+              "says", "talk", "talks", "cite", "cites", "address", "addresses", "disclose", "discloses", "disclosed"}
 CHANGE_WORDS = {"new", "added", "add", "adds", "removed", "remove", "removes", "drop", "drops", "deleted", "dropped", "changed", "change", "changes", "modified",
-                "different", "introduced", "emerged", "disclose", "discloses", "disclosed", "latest", "recent"}
+                "different", "introduced", "emerged", "disclose", "discloses", "disclosed", "latest", "recent", "newly", "reworded",
+                "reword", "rewritten", "revised", "updated", "altered", "amended", "expanded", "softened"}
 FIGURE_WORDS = {"revenue", "revenues", "sales", "income", "profit", "earnings", "assets", "liabilities", "cash", "debt",
                 "equity", "expenses", "expense", "capex", "margin", "dollars", "much", "eps", "ebitda", "cost", "costs",
-                "tax", "taxes", "borrowings", "dividends", "net", "operating", "gross", "total"}
+                "tax", "taxes", "borrowings", "dividends", "net", "operating", "gross", "total", "earn", "earned", "earns",
+                "spend", "spent"}
 STOP = {"the", "a", "an", "and", "or", "of", "in", "on", "for", "to", "did", "does", "do", "is", "are", "was", "were",
         "what", "which", "how", "its", "it", "their", "this", "last", "year", "years", "from", "with", "about", "any",
         "that", "there", "mention", "mentioned", "company", "10-k", "filing", "factor", "factors", "report", "reported",
@@ -55,30 +62,55 @@ def _stem(word: str) -> str:
     return word[:-1] if len(word) > 4 and word.endswith("s") and not word.endswith("ss") else word
 
 
+def resolve(facts: Facts, question: str) -> tuple[str, str] | None:
+    """fin-table-rag's resolver first; then a name word that belongs to one company only ("Disney" for Walt Disney Co)."""
+    found = resolve_company(facts, question)
+    if found is not None:
+        return found
+    words = set(_words(question))
+    owners: dict[str, set[str]] = {}
+    for ticker, name in facts.companies:
+        for w in set(_words(name)) - NAME_FILLER:
+            owners.setdefault(w, set()).add(ticker)
+    hit = {t for w in words if len(w) >= 4 and w in owners and len(owners[w]) == 1 for t in owners[w]}
+    if len(hit) == 1:
+        ticker = hit.pop()
+        return ticker, next(n for t, n in facts.companies if t == ticker)
+    return None
+
+
+NAME_FILLER = {"inc", "corp", "corporation", "company", "co", "ltd", "plc", "group", "holdings", "the", "and", "of",
+               "international", "global", "american", "united", "general", "new", "first", "national", "de", "mn", "oh", "ma"}
+
+
 def route(question: str, facts: Facts) -> Route | str:
     """A Route, or the reason the question cannot be routed."""
-    company = resolve_company(facts, question)
+    company = resolve(facts, question)
     if company is None:
         return "the question does not name one of the companies in the filings"
     ticker, name = company
     words = _words(question)
     name_words = set(_words(name)) | {ticker.lower()}
-    wants_risks = any(w in RISK_WORDS for w in words)
     wants_figures = any(w in FIGURE_WORDS for w in words)
+    wants_risks = any(w in RISK_WORDS for w in words) or (not wants_figures and any(w in TEXT_VERBS for w in words))
+    if wants_figures and any(w in TEXT_VERBS for w in words) and any(w in RISK_WORDS for w in words):
+        wants_risks = True
     changes = wants_risks and any(w in CHANGE_WORDS for w in words)
     if not wants_risks and not wants_figures:
         return "the question is about neither the risk factors nor a reported figure"
     topic = tuple(dict.fromkeys(
         _stem(w) for w in words
         if w not in STOP and w not in name_words and w not in RISK_WORDS and w not in CHANGE_WORDS
-        and w not in FIGURE_WORDS and len(w) >= 3 and not w.isdigit()))
+        and w not in FIGURE_WORDS and w not in TEXT_VERBS and len(w) >= 3 and not w.isdigit()))
     asked = set()
     if changes:
-        if set(words) & {"new", "added", "add", "adds", "introduced", "emerged", "disclose", "discloses", "disclosed"}:
+        if set(words) & {"new", "newly", "added", "add", "adds", "introduced", "emerged"}:
             asked.add("new")
         if set(words) & {"removed", "remove", "removes", "dropped", "drop", "drops", "deleted"}:
             asked.add("removed")
-        if set(words) & {"changed", "change", "changes", "modified", "different"}:
+        if set(words) & {"reworded", "reword", "rewritten", "revised", "updated", "altered", "amended", "expanded", "softened"}:
+            asked.add("modified")
+        if set(words) & {"changed", "change", "changes", "different"}:
             asked.update({"modified", "new", "removed"})
     labels = tuple(l for l in ("new", "removed", "modified") if l in asked) or ("new", "removed", "modified")
     return Route(ticker, name, wants_risks, wants_figures, changes, labels=labels, topic=topic)

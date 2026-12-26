@@ -17,7 +17,12 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", help="write the brief to this markdown file instead of printing it")
     q = sub.add_parser("ask", help="answer a question about risks, figures or both")
     q.add_argument("question")
+    e = sub.add_parser("eval-router", help="score the router on the labelled question set (no model needed)")
+    e.add_argument("--split", choices=["dev", "test", "all"], default="all")
+    e.add_argument("--misses", action="store_true", help="list every question that was routed wrongly")
     args = parser.parse_args(argv)
+    if args.command == "eval-router":
+        return eval_router(args.split, args.misses)
     if args.command == "ask":
         return ask(args.question)
     text = render(build(args.ticker))
@@ -28,6 +33,29 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.reconfigure(encoding="utf-8")
         print(text)
+    return 0
+
+
+def eval_router(split: str, show_misses: bool) -> int:
+    from fin_table_rag.tablerag import Facts
+
+    from . import evalset
+    from .sources import facts_connection
+
+    sys.stdout.reconfigure(encoding="utf-8")
+    raw = facts_connection()
+    try:
+        facts = Facts(raw)
+        rows = evalset.load()
+        for name in (["dev", "test"] if split == "all" else [split]):
+            part = [r for r in rows if r["split"] == name]
+            results = evalset.score(part, facts)["results"]
+            print(evalset.report(results, name))
+            if show_misses:
+                print("\n".join(evalset.misses(results)))
+            print()
+    finally:
+        raw.close()
     return 0
 
 

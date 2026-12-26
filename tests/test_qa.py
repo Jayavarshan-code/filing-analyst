@@ -164,3 +164,27 @@ def test_flagged_filings_are_called_out_in_the_answer():
 
     from filing_analyst.risks import reliability_notes
     assert reliability_notes(Conn(), OLD.accession, NEW.accession) == [f"{NEW.accession}: segmented from the page layout alone"]
+
+
+def test_everyday_synonyms_for_risk_route_to_the_risk_part():
+    for q in ("What new concerns did Tesla flag?", "What does Apple newly warn about?", "Any new threats at Microsoft?"):
+        r = route(q, FakeFacts)
+        assert isinstance(r, Route) and r.risks, q
+
+
+def test_a_verb_that_asks_what_the_filing_says_is_a_risk_question_when_no_figure_is_asked():
+    r = route("Does Tesla mention patent expirations?", FakeFacts)
+    assert r.risks and not r.figures and r.topic == ("patent", "expiration")
+
+
+def test_reworded_means_modified_and_earn_is_a_figure_word():
+    assert route("Which of Apple's risks were reworded?", FakeFacts).labels == ("modified",)
+    assert route("What did Apple earn last year?", FakeFacts).figures
+
+
+def test_a_distinctive_name_word_resolves_the_company_when_the_full_name_is_not_used():
+    class Facts(FakeFacts):
+        companies = [("DIS", "Walt Disney Co"), ("AAPL", "Apple Inc.")]
+
+    r = route("What risks does Disney mention regarding streaming?", Facts)
+    assert isinstance(r, Route) and r.ticker == "DIS"
