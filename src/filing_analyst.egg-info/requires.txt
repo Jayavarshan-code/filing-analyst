@@ -1,7 +1,0 @@
-sec-risk-diff
-fin-table-rag
-psycopg[binary]>=3.2
-python-dotenv>=1.0
-
-[dev]
-pytest>=8
