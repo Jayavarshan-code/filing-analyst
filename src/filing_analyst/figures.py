@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from fin_table_rag.tablerag import Concept, Facts
 
 # (label, candidate concepts in order of preference)
+# Cash from operations at a bank swings with its trading and funding activity, not with its business; the brief says so.
+VOLATILE_FOR_BANKS = "Cash from operations"
+
 ITEMS: list[tuple[str, tuple[str, ...]]] = [
     ("Revenue", ("us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
                  "us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax")),
@@ -42,7 +45,20 @@ class Figure:
 
     @property
     def pct(self) -> float | None:
-        return None if self.old_value == 0 else 100.0 * self.change / abs(self.old_value)
+        """Percentage change, or None when it would mislead: an old value of zero, a negative old value, or a sign change."""
+        if self.old_value <= 0 or self.new_value < 0:
+            return None
+        return 100.0 * self.change / self.old_value
+
+    @property
+    def pct_note(self) -> str:
+        if self.pct is not None:
+            return f"{self.pct:+.1f}%"
+        if self.old_value == 0:
+            return "n/m, was zero"
+        if (self.old_value < 0) != (self.new_value < 0) and self.new_value != 0:
+            return "n/m, sign changed"
+        return "n/m, negative base"
 
 
 def _near(ends: list[str], target: str | None) -> str | None:

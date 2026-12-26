@@ -144,3 +144,39 @@ def test_a_ticker_missing_from_the_risk_database_is_found_by_cik():
     conn.by_cik = True
     found = latest_two(conn, "GOOG", "0001652044")
     assert found and found[1] == "Alphabet Inc." and found[3].accession == "A-26"
+
+
+def _fig(old, new):
+    from filing_analyst.figures import Figure
+    return Figure("Net income", "us-gaap:NetIncomeLoss", "2025-12-31", "2026-12-31", old, new, 1, 2, "A", "B")
+
+
+def test_percent_change_is_not_given_when_the_base_is_negative_or_the_sign_changes():
+    assert _fig(100.0, 150.0).pct_note == "+50.0%"
+    assert _fig(-100.0, 50.0).pct is None and _fig(-100.0, 50.0).pct_note == "n/m, sign changed"
+    assert _fig(-100.0, -300.0).pct_note == "n/m, negative base"
+    assert _fig(100.0, -20.0).pct_note == "n/m, sign changed"
+    assert _fig(0.0, 5.0).pct_note == "n/m, was zero"
+    assert _fig(100.0, 0.0).pct_note == "-100.0%"
+
+
+def test_the_brief_warns_that_cash_from_operations_is_volatile_for_banks():
+    from filing_analyst.figures import Figure
+    fig = Figure("Cash from operations", "us-gaap:NetCashProvidedByUsedInOperatingActivities", "2025-12-31",
+                 "2026-12-31", -10.0, 20.0, 1, 2, "A", "B")
+    text = render(Brief("ACME", "Acme Corp", changes([]), [fig], []))
+    assert "banks and brokers" in text and "n/m, sign changed" in text
+
+
+def test_the_bank_note_is_left_out_when_cash_from_operations_moves_normally():
+    from filing_analyst.figures import Figure
+    fig = Figure("Cash from operations", "us-gaap:NetCashProvidedByUsedInOperatingActivities", "2025-12-31",
+                 "2026-12-31", 100.0, 120.0, 1, 2, "A", "B")
+    assert "banks and brokers" not in render(Brief("ACME", "Acme Corp", changes([]), [fig], []))
+
+
+def test_negative_amounts_are_written_with_the_minus_before_the_dollar_sign():
+    from filing_analyst.figures import Figure
+    fig = Figure("Net income", "us-gaap:NetIncomeLoss", "2025-12-31", "2026-12-31", 1.0e9, -2.0e9, 1, 2, "A", "B")
+    text = render(Brief("ACME", "Acme Corp", changes([]), [fig], []))
+    assert "-$2" in text and "$-" not in text

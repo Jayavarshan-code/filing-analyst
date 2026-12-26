@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from fin_table_rag.tablerag import Facts, dollars
 
-from .figures import Figure, figures_for
+from .figures import VOLATILE_FOR_BANKS, Figure, figures_for
 from .risks import RiskChanges, added_sentences, risk_changes
 from .sources import facts_connection, risk_connection
 
@@ -65,7 +65,7 @@ def _cite(accession: str, start: int, end: int) -> str:
 
 
 def _money(value: float) -> str:
-    return dollars(value)
+    return f"-{dollars(-value)}" if value < 0 else dollars(value)
 
 
 def render(brief: Brief) -> str:
@@ -112,10 +112,13 @@ def render(brief: Brief) -> str:
         lines += [f"| Item | {brief.figures[0].old_end} | {brief.figures[0].new_end} | Change | Source facts |",
                   "|---|---:|---:|---:|---|"]
         for f in brief.figures:
-            pct = "n/a" if f.pct is None else f"{f.pct:+.1f}%"
+            pct = f.pct_note
             lines.append(f"| {f.label} | {_money(f.old_value)} | {_money(f.new_value)} | {_money(f.change)} ({pct}) "
                          f"| fact {f.old_fact} ({f.old_accession}), fact {f.new_fact} ({f.new_accession}) |")
         lines.append("")
+    if any(f.label == VOLATILE_FOR_BANKS and (f.pct is None or abs(f.pct) > 100) for f in brief.figures):
+        lines += ["_Cash from operations moved by more than 100% or changed sign. For banks and brokers this line swings with trading "
+                  "and funding flows, so such a move says little about the business._", ""]
     for p in brief.problems:
         lines += [f"_{p}._", ""]
     return "\n".join(lines).rstrip() + "\n"
