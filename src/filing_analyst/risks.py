@@ -73,3 +73,20 @@ def added_sentences(old_body: str, new_body: str, limit: int = 2) -> list[str]:
 
 def _norm(sentence: str) -> str:
     return re.sub(r"\s+", " ", sentence).strip().lower()
+
+
+UNRELIABLE = {"SEGMENTED_STRUCTURALLY": "segmented from the page layout alone",
+              "RISK_EMPTY_BODY": "has risks without any body text", "RISK_VERY_LARGE": "has risks of unusual length",
+              "RISK_STYLES_MIXED": "mixes several heading styles", "CATEGORY_LOOKS_LIKE_RISK": "has category labels that look like risks"}
+
+
+def reliability_notes(conn, *accessions: str) -> list[str]:
+    """What the parser itself flagged about these filings, in plain words (empty when nothing was flagged)."""
+    notes: list[str] = []
+    for accession in accessions:
+        row = conn.execute("SELECT quality_flags FROM filings WHERE accession = %s", (accession,)).fetchone()
+        for flag in (row[0] if row and row[0] else []):
+            reason = UNRELIABLE.get(flag.get("code"))
+            if reason and f"{accession}: {reason}" not in notes:
+                notes.append(f"{accession}: {reason}")
+    return notes

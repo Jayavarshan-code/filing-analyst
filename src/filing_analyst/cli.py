@@ -15,7 +15,11 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("brief", help="risk changes and reported figures for one company, side by side")
     b.add_argument("ticker")
     b.add_argument("--out", help="write the brief to this markdown file instead of printing it")
+    q = sub.add_parser("ask", help="answer a question about risks, figures or both")
+    q.add_argument("question")
     args = parser.parse_args(argv)
+    if args.command == "ask":
+        return ask(args.question)
     text = render(build(args.ticker))
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -24,6 +28,35 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.reconfigure(encoding="utf-8")
         print(text)
+    return 0
+
+
+class _LazyChat:
+    """The model client is made only when the figures part needs it, so risk-only questions never touch the GPU."""
+
+    def __init__(self):
+        self._chat = None
+
+    def __getattr__(self, name):
+        if self._chat is None:
+            from fin_table_rag.ollama import Chat
+            self._chat = Chat()
+        return getattr(self._chat, name)
+
+
+def ask(question: str) -> int:
+    from fin_table_rag.tablerag import Facts
+
+    from . import qa
+    from .sources import facts_connection, risk_connection
+
+    sys.stdout.reconfigure(encoding="utf-8")
+    raw, conn = facts_connection(), risk_connection()
+    try:
+        print(qa.render(qa.answer_question(question, Facts(raw), conn, _LazyChat())))
+    finally:
+        raw.close()
+        conn.close()
     return 0
 
 

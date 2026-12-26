@@ -35,10 +35,28 @@ Run on all 105 companies: 101 give a full brief. IBM, U.S. Bancorp and Wells Far
 annual-report exhibit that has no tagged data in the main filing, and Progressive has none of the headline items,
 so for those four the brief shows the risk side and says that no figures matched.
 
-### Question answering (in progress)
+### Question answering
 
-A rules-based router will send the risk part of a question to the risk data and the numeric part to
-fin-table-rag's pipeline, and return both answers with their evidence. Not finished; see the repository history.
+```
+filing-analyst ask "What new risks did Apple add?"
+filing-analyst ask "Does Tesla mention tariffs in its risk factors?"
+filing-analyst ask "What new risks did Apple add and what was its revenue?"
+```
+
+A rules-based router (no model) names the company, then decides what the question asks for:
+
+| The question has | It is sent to | How it is answered |
+|---|---|---|
+| risk words ("risk", "risks") | the risk data | by code: new, removed or modified risks (filtered by what the question asks and by topic words), or the risks that mention a topic and whether they are new; each with a verbatim quote and character offsets |
+| figure words ("revenue", "net income", "assets", ...) | fin-table-rag's pipeline | the model only plans and sometimes picks a line item; code finds, reads, computes and verifies the figure, or refuses |
+| both | both | both answers side by side, with a note that the risk and the figure are separate evidence, not cause and effect |
+| neither, or no known company | nobody | a refusal that says why |
+
+A risk-only question never calls the model, so it needs no GPU. If the parser flagged a company's filings (for example
+Intel's, which are segmented from the page layout alone), the answer says so.
+
+Topic search is word matching on the risk text, not meaning: "tariff" finds risks that contain "tariff", not every
+risk about trade.
 
 ## Setup
 
@@ -61,6 +79,7 @@ The tests use made-up data and need no database or model.
 ## Limits
 
 - Only the two latest 10-Ks of a company are compared.
+- The router is a list of words, so a question phrased without any of them is refused rather than guessed. The combined risk-and-figure path has been tested with made-up data; its figures part has not yet been run end to end against the model.
 - Risk matching is word overlap (TF-IDF), not a model; very short additions inside a long risk can be missed.
 - Figures are matched to the risk filings by fiscal-year end date, within ten days. A figure missing for either year is left out, not estimated.
 - Intel's risk text is segmented by layout alone and is flagged as unreliable in sec-risk-diff.
