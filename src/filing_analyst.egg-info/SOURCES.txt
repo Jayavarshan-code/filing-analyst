@@ -1,0 +1,13 @@
+pyproject.toml
+src/filing_analyst/__init__.py
+src/filing_analyst/brief.py
+src/filing_analyst/cli.py
+src/filing_analyst/figures.py
+src/filing_analyst/risks.py
+src/filing_analyst/sources.py
+src/filing_analyst.egg-info/PKG-INFO
+src/filing_analyst.egg-info/SOURCES.txt
+src/filing_analyst.egg-info/dependency_links.txt
+src/filing_analyst.egg-info/entry_points.txt
+src/filing_analyst.egg-info/requires.txt
+src/filing_analyst.egg-info/top_level.txt

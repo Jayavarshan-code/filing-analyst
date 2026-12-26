@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: filing-analyst
+Version: 0.1.0
+Summary: One company, one year: what changed in its 10-K risk factors, next to what happened to its reported figures.
+Requires-Python: >=3.11
+Requires-Dist: sec-risk-diff
+Requires-Dist: fin-table-rag
+Requires-Dist: psycopg[binary]>=3.2
+Requires-Dist: python-dotenv>=1.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"

@@ -1,0 +1,2 @@
+[console_scripts]
+filing-analyst = filing_analyst.cli:main
