@@ -9,6 +9,20 @@ from pathlib import Path
 from .brief import build, render
 
 
+def store_data() -> int:
+    from . import store
+    from .sources import ROOT, risk_connection
+
+    with risk_connection() as conn:
+        done = store.store_all(conn, ROOT)
+        states = list(done["results"].values())
+        print(f"questions: {done['questions']} stored; results: {len(states)} files "
+              f"({states.count('loaded')} loaded, {states.count('replaced')} replaced, {states.count('unchanged')} unchanged)")
+        stored = conn.execute(f"SELECT count(*) FROM {store.SCHEMA}.eval_questions").fetchone()[0]
+        print(f"in Postgres: {stored} questions")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="filing-analyst")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -20,7 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("eval-router", help="score the router on the labelled question set (no model needed)")
     e.add_argument("--split", choices=["dev", "test", "all"], default="all")
     e.add_argument("--misses", action="store_true", help="list every question that was routed wrongly")
+    sub.add_parser("store", help="keep the labelled questions and the audit results in Postgres (schema filing_analyst)")
     args = parser.parse_args(argv)
+    if args.command == "store":
+        return store_data()
     if args.command == "eval-router":
         return eval_router(args.split, args.misses)
     if args.command == "ask":

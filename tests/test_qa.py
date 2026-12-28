@@ -188,3 +188,160 @@ def test_a_distinctive_name_word_resolves_the_company_when_the_full_name_is_not_
 
     r = route("What risks does Disney mention regarding streaming?", Facts)
     assert isinstance(r, Route) and r.ticker == "DIS"
+
+
+# -- found by auditing real answers ---------------------------------------------------------------------------------
+
+
+def test_filler_words_do_not_become_the_topic():
+    # "anything", "list" and "swung" made real questions search the risks for a word no risk contains
+    assert route("Anything new in Apple's risk factors?", FakeFacts).topic == ()
+    assert route("List the risk factors Apple removed.", FakeFacts).topic == ()
+    assert route("Did Apple add risks while its net income swung?", FakeFacts).topic == ()
+
+
+def test_ai_is_a_topic_and_a_hyphenated_word_is_split():
+    assert route("Has Apple added AI-related risks?", FakeFacts).topic == ("ai",)
+    assert route("Which Apple risks involve AI?", FakeFacts).topic == ("ai",)
+
+
+def test_a_company_name_with_a_hyphen_is_not_a_topic():
+    class F(FakeFacts):
+        companies = [("KO", "COCA COLA CO")]
+    assert route("Did Coca-Cola remove any risk factors?", F).topic == ()
+
+
+def test_a_short_topic_matches_whole_words_only():
+    maintain = risk(0, "Upkeep.", "We must maintain our systems.")
+    ai = risk(1, "Models.", "Our AI systems may err.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("new", None, maintain), match("new", None, ai)], {})
+    items = risk_answer(route("Which Apple risks involve AI?", FakeFacts), chg)["items"]
+    assert [i["heading"] for i in items] == ["Models."]
+
+
+def test_a_quote_shows_the_topic_even_when_it_is_late_in_a_long_sentence():
+    long = "word " * 120 + "tariffs hurt margins. Then more text."
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("new", None, risk(0, "Costs.", long))], {})
+    item = risk_answer(route("Does Apple mention tariffs?", FakeFacts), chg)["items"][0]
+    assert "tariffs" in item["quote"] and len(item["quote"]) < 420
+    assert item["quote"].removeprefix("... ").removesuffix(" ...") in " ".join(long.split())
+
+
+def test_when_nothing_is_wholly_new_the_reworded_risks_that_gained_the_topic_are_shown():
+    ans = risk_answer(route("What new risks about tariffs did Apple add?", FakeFacts), changes_with_only_a_reworded_risk())
+    assert ans["counts"]["new"] == 0 and ans["counts"]["modified"] == 1
+    assert "reworded" in ans["text"] and ans["items"][0]["quote"] == "New tariffs were imposed in 2026."
+
+
+def test_a_reworded_risk_counts_only_when_the_topic_is_in_the_added_text():
+    old = risk(1, "Trade.", "Tariffs could raise costs. Rates matter.")
+    new = risk(1, "Trade.", "Tariffs could raise costs. Rates and wages matter.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("modified", old, new)], {})
+    ans = risk_answer(route("What new risks about tariffs did Apple add?", FakeFacts), chg)
+    assert ans["items"] == []
+
+
+def changes_with_only_a_reworded_risk():
+    old = risk(1, "Trade measures.", "Tariffs could raise our costs.")
+    new = risk(1, "Trade measures.", "Tariffs could raise our costs. New tariffs were imposed in 2026.")
+    return RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("modified", old, new)], {})
+
+
+def test_every_word_of_a_two_word_topic_must_appear():
+    # "export controls" matched any risk containing "control" ("lack of direct control over suppliers")
+    both = risk(0, "Trade rules.", "Export controls may limit our sales.")
+    one = risk(1, "Suppliers.", "We have a lack of direct control over suppliers.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("new", None, both), match("new", None, one)], {})
+    items = risk_answer(route("Does Apple talk about export controls?", FakeFacts), chg)["items"]
+    assert [i["heading"] for i in items] == ["Trade rules."]
+
+
+def test_introduce_asks_for_new_risks_and_disclosures_is_not_a_topic():
+    r = route("Did Apple introduce any new risk disclosures?", FakeFacts)
+    assert r.changes and r.topic == () and r.labels == ("new",)
+
+
+def test_one_word_in_heading_and_body_does_not_satisfy_a_two_word_topic():
+    # "export" in both the heading and the body counted twice and passed for "export controls"
+    only_export = risk(0, "Export sales grow.", "Export volumes rose and export prices held.")
+    both = risk(1, "Trade rules.", "Export controls may limit our sales.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("new", None, only_export), match("new", None, both)], {})
+    items = risk_answer(route("Does Apple talk about export controls?", FakeFacts), chg)["items"]
+    assert [i["heading"] for i in items] == ["Trade rules."]
+
+
+def test_compare_and_growth_are_not_topics():
+    r = route("Compare Apple's revenue growth with changes in its risk disclosures.", FakeFacts)
+    assert r.topic == () and r.risks and r.figures
+
+
+# -- complex questions: the three wrong answers and the refusals around them -----------------------------------------
+
+
+def test_two_companies_in_one_question_are_refused_not_answered_for_one_of_them():
+    for q in ("Compare Apple and Microsoft risks about AI.", "Did Tesla mention losing market share to Apple?"):
+        reason = route(q, FakeFacts)
+        assert isinstance(reason, str) and "one company at a time" in reason
+
+
+def test_a_question_across_companies_is_refused_with_the_right_reason():
+    reason = route("Which companies mention AI risk?", FakeFacts)
+    assert isinstance(reason, str) and "across companies" in reason
+
+
+def test_a_multi_year_range_is_refused_because_only_two_filings_are_loaded():
+    for q in ("What risks did Apple add over the past five years?", "Has Apple's risk language changed since 2019?"):
+        reason = route(q, FakeFacts)
+        assert isinstance(reason, str) and "two latest" in reason
+    assert isinstance(route("What new risks did Apple add this year?", FakeFacts), Route)
+    assert isinstance(route("How did Apple's risks change year over year?", FakeFacts), Route)
+
+
+def test_a_figure_only_question_may_span_years():
+    assert isinstance(route("What was Apple's revenue over the past five years?", FakeFacts), Route)
+
+
+def test_but_not_leaves_a_topic_out_instead_of_requiring_it():
+    r = route("What does Apple say about regulation but not antitrust?", FakeFacts)
+    assert r.topic == ("regulation",) and r.exclude == ("antitrust",)
+    both = risk(0, "Rules.", "Regulation of privacy applies.")
+    anti = risk(1, "Competition.", "Regulation and antitrust scrutiny apply.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("new", None, both), match("new", None, anti)], {})
+    ans = risk_answer(r, chg)
+    assert [i["heading"] for i in ans["items"]] == ["Rules."] and "antitrust" in ans["text"]
+
+
+def test_a_bare_change_word_with_a_company_is_a_risk_question():
+    r = route("Has Apple added anything about artificial intelligence regulation?", FakeFacts)
+    assert isinstance(r, Route) and r.risks and r.changes and r.topic == ("ai", "regulation")
+
+
+def test_a_figure_question_with_added_is_still_a_figure_question():
+    r = route("What did Apple add to revenue?", FakeFacts)
+    assert r.figures and not r.risks
+
+
+def test_worried_is_a_risk_word():
+    r = route("Is Tesla worried about tariffs on steel?", FakeFacts)
+    assert isinstance(r, Route) and r.risks and r.topic[0] == "tariff"
+
+
+def test_a_lowercase_word_that_is_another_companys_name_does_not_make_two_companies():
+    class F(FakeFacts):
+        companies = FakeFacts.companies + [("TGT", "Target Corp")]
+    assert isinstance(route("Does Apple discuss target markets in its risk factors?", F), Route)
+
+
+def test_a_company_named_only_by_its_ticker_still_counts_as_a_second_company():
+    class F(FakeFacts):
+        companies = FakeFacts.companies + [("AMD", "ADVANCED MICRO DEVICES INC")]
+    reason = route("Did Apple mention losing market share to AMD?", F)
+    assert isinstance(reason, str) and "one company at a time" in reason
+
+
+def test_a_question_about_removed_risks_is_not_answered_with_reworded_ones():
+    old = risk(1, "Trade measures.", "Tariffs could raise our costs.")
+    new = risk(1, "Trade measures.", "Tariffs could raise our costs. New tariffs were imposed in 2026.")
+    chg = RiskChanges("AAPL", "Apple Inc.", OLD, NEW, [match("modified", old, new)], {})
+    ans = risk_answer(route("Did Apple remove any risk factors this year?", FakeFacts), chg)
+    assert ans["items"] == [] and ans["counts"] == {"removed": 0}
